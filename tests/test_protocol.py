@@ -221,3 +221,34 @@ def monkeypatch_session_net():
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(socket, "create_connection", _blocked)
         yield
+
+def test_repeat_query_is_served_from_sqlite_without_calling_server(fresh_db):
+    """Second identical /ask must come from SQLite, not the server (and so not Gemini)."""
+    selector = "/ask what is the boiling point of seawater"
+    answer = "Seawater boils near 100 C. VERIFY with official guides.\r\n.\r\n"
+    calls = []
+
+    def _fake_connect(*args, **kwargs):
+        calls.append(args)
+        raise OSError("server unreachable in test")
+
+    with fresh_db() as path:
+        client.save_to_cache(selector, answer)  # what a successful first live answer does
+        assert cache_rows(path)[selector][0] == answer
+
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(socket, "create_connection", _fake_connect)
+
+            for variant in (selector, selector.upper()):
+                body, is_online, matched, source_type = client.SeaLiteApp._tls_request(None, variant)
+                assert (body, source_type, matched.lower()) == (answer, "live_cache", selector)
+                assert is_online is True
+            assert calls == [], "cached query still contacted the server"
+
+            # F4 Offline (0k) path reads the same row
+            body, found, _, source_type = client.search_offline_cache(selector)
+            assert found and source_type == "live_cache" and body == answer
+
+            # An explicit refresh bypasses the cache and does contact the server
+            client.SeaLiteApp._tls_request(None, selector, force_refresh=True)
+            assert len(calls) == 1

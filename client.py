@@ -226,6 +226,17 @@ def search_offline_cache(query: str) -> tuple[str, bool, str, str]:
     )
 
 
+def get_exact_live_cache(selector: str) -> tuple[str, str] | None:
+    """Exact (case-insensitive) hit on a previously saved live answer, or None. No fuzzy matching."""
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute(
+            "SELECT payload, selector FROM cache WHERE LOWER(selector) = LOWER(?) "
+            "AND source_type = 'live_cache' LIMIT 1",
+            (selector.strip(),),
+        ).fetchone()
+    return (row[0], row[1]) if row else None
+
+
 def get_cached_entries(pack_only: bool) -> list[tuple[str, str]]:
     with sqlite3.connect(DB_PATH) as conn:
         cur = conn.cursor()
@@ -899,7 +910,7 @@ class SeaLiteApp(App):
             self.on_tab_cache()
 
     # ---------- SHARED TLS + SERVER PROBE ----------
-    def _tls_request(self, selector: str) -> tuple[str, bool, str, str]:
+    def _tls_request(self, selector: str, force_refresh: bool = False) -> tuple[str, bool, str, str]:
         """
         Returns: (payload, is_online, matched_selector, source_type)
         For verified offline packs, serves curated local text directly to guarantee zero hallucination.
@@ -908,6 +919,12 @@ class SeaLiteApp(App):
             cached, found, matched_sel, src_type = search_offline_cache(selector)
             if found and src_type == "verified_pack":
                 return cached, False, matched_sel, "verified_pack"
+
+        # Repeated query: serve the saved answer instead of calling the server (and Gemini) again.
+        if not force_refresh and selector.lower().startswith("/ask "):
+            hit = get_exact_live_cache(selector)
+            if hit:
+                return hit[0], True, hit[1], "live_cache"
 
         try:
             context = ssl.create_default_context(cafile=CERT_FILE)
@@ -1017,12 +1034,12 @@ class SeaLiteApp(App):
         if source_type == "verified_pack":
             source = "[bold #e6ffe6]VERIFIED MARITIME PACK[/]"
             mode_label = "[bold #e6ffe6]Verified Local Pack[/]"
-        elif is_online:
-            source = "[bold #ffe64d]LIVE AI SUMMARY (VERIFY)[/]"
-            mode_label = "[bold #39ff14]TLS 1.3 (0 hdrs)[/]"
         elif source_type == "live_cache":
             source = "[bold #ffe64d]CACHED AI (VERIFY)[/]"
             mode_label = "[bold #ffe64d]SQLite FTS5 (0 B)[/]"
+        elif is_online:
+            source = "[bold #ffe64d]LIVE AI SUMMARY (VERIFY)[/]"
+            mode_label = "[bold #39ff14]TLS 1.3 (0 hdrs)[/]"
         else:
             source = "[bold #ff6b4a]NO OFFLINE MATCH[/]"
             mode_label = "[bold #ff6b4a]No Local Match[/]"
