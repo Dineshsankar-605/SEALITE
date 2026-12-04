@@ -1,6 +1,6 @@
 # SeaLite
 
-**Live browser demo (Render):** https://sealite.onrender.com (Free tier spins down after 15 minutes of inactivity; first visit takes ~30-60 seconds to wake up.)
+**Live browser demo (Render):** [https://sealite-1.onrender.com](https://sealite-1.onrender.com/) (Free tier spins down after 15 minutes of inactivity; first visit takes ~30-60 seconds to wake up.)
 
 SeaLite is an ultra-low-bandwidth maritime emergency information terminal. It brings back the 1991 Gopher protocol (RFC 1436), runs it over TLS 1.3, and adds short AI summaries plus a verified offline survival library.
 
